@@ -1,0 +1,132 @@
+<div class="card">
+  <h2>Send campaign</h2>
+  <p class="sub">Pick a template, preview the first unsent contact, then send to everyone not yet emailed.</p>
+  <div class="field" style="max-width:420px">
+    <label for="sendTemplate">Template</label>
+    <select id="sendTemplate"></select>
+  </div>
+  <div class="row between" style="margin-bottom:16px">
+    <div id="sendSummary" class="muted">…</div>
+    <button class="btn" id="sendBtn" disabled>Send</button>
+  </div>
+  <div id="sendProgress" class="hidden">
+    <div class="row" style="margin-bottom:8px"><div class="spinner dark"></div><span id="sendProgressText">Sending…</span></div>
+    <div class="bar"><div id="sendBar"></div></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Preview</h3>
+  <div id="sendPreview" class="empty">Select a template to preview.</div>
+</div>
+
+<div class="card hidden" id="sendResultCard">
+  <h3>Last run</h3>
+  <div id="sendResult"></div>
+</div>
+
+<script>
+window.SendTab = (function () {
+  function el(id) { return document.getElementById(id); }
+
+  function loadTemplates() {
+    return gscript('getTemplates').then(function (tpls) {
+      var sel = el('sendTemplate');
+      sel.innerHTML = '';
+      if (!tpls.length) {
+        sel.innerHTML = '<option value="">No templates — create one first</option>';
+        el('sendBtn').disabled = true;
+        el('sendPreview').className = 'empty';
+        el('sendPreview').textContent = 'No templates yet. Add one in the Templates tab.';
+        return;
+      }
+      tpls.forEach(function (t) {
+        var o = document.createElement('option');
+        o.value = t.name; o.textContent = t.name;
+        sel.appendChild(o);
+      });
+      preview();
+    });
+  }
+
+  function summary() {
+    var i = window.__sendInfo || {};
+    el('sendSummary').textContent = (i.queued || 0) + ' recipient(s) queued · ' + (i.sent || 0) + ' already sent';
+    el('sendBtn').disabled = !el('sendTemplate').value || !(i.queued > 0);
+  }
+
+  function preview() {
+    var name = el('sendTemplate').value;
+    if (!name) return;
+    var pv = el('sendPreview');
+    pv.className = 'empty'; pv.textContent = 'Loading preview…';
+    gscript('previewMerge', name).then(function (p) {
+      if (p.empty) {
+        pv.className = 'preview';
+        pv.innerHTML = '<div class="muted" style="margin-bottom:10px">No unsent contacts — showing raw template.</div>' +
+          '<div class="pv-subject">' + esc(p.subject) + '</div><div class="pv-body">' + esc(p.body) + '</div>';
+        return;
+      }
+      pv.className = 'preview';
+      pv.innerHTML = '<div class="muted" style="margin-bottom:10px">To: <b>' + esc(p.email) + '</b></div>' +
+        '<div class="pv-subject">' + esc(p.subject) + '</div><div class="pv-body">' + esc(p.body) + '</div>';
+    }).catch(function (e) { pv.className = 'empty'; pv.textContent = e.message || 'Preview failed.'; });
+  }
+
+  function confirmSend() {
+    var name = el('sendTemplate').value;
+    var i = window.__sendInfo || {};
+    if (!name || !(i.queued > 0)) return;
+    openModal(
+      '<header>Send campaign?</header>' +
+      '<div class="body">This will email <b>' + i.queued + '</b> recipient(s) using template <b>' + esc(name) + '</b>.<br><br>' +
+      'Remaining daily quota: <b>' + (i.quota < 0 ? 'n/a' : i.quota) + '</b>. Already-sent contacts are skipped.</div>' +
+      '<footer><button class="btn secondary" id="cancelSend">Cancel</button><button class="btn" id="goSend">Send now</button></footer>'
+    );
+    el('cancelSend').onclick = closeModal;
+    el('goSend').onclick = function () { closeModal(); doSend(name, i.queued); };
+  }
+
+  function doSend(name, total) {
+    el('sendBtn').disabled = true;
+    el('sendProgress').classList.remove('hidden');
+    el('sendProgressText').textContent = 'Sending to ' + total + ' recipient(s)… please keep this tab open.';
+    el('sendBar').style.width = '40%';
+    gscript('runMergeSend', name).then(function (res) {
+      el('sendBar').style.width = '100%';
+      setTimeout(function () { el('sendProgress').classList.add('hidden'); el('sendBar').style.width = '0'; }, 600);
+      showResult(res);
+      toast(res.sent + ' sent, ' + res.errors + ' error(s)', res.errors ? 'error' : 'success');
+      refreshSendInfo().then(summary);
+      loaded.contacts = false;
+    }).catch(function (e) {
+      el('sendProgress').classList.add('hidden'); el('sendBar').style.width = '0';
+      el('sendBtn').disabled = false;
+      toast(e.message || 'Send failed.', 'error');
+    });
+  }
+
+  function showResult(res) {
+    el('sendResultCard').classList.remove('hidden');
+    var html = '<div class="row" style="gap:24px"><span><b>' + res.sent + '</b> sent</span><span><b>' + res.errors + '</b> error(s)</span></div>';
+    if (res.details && res.details.length) {
+      html += '<table style="margin-top:12px"><thead><tr><th>Email</th><th>Error</th></tr></thead><tbody>';
+      res.details.forEach(function (d) { html += '<tr><td class="mono">' + esc(d.email) + '</td><td>' + esc(d.message) + '</td></tr>'; });
+      html += '</tbody></table>';
+    }
+    el('sendResult').innerHTML = html;
+  }
+
+  return {
+    init: function () {
+      el('sendTemplate').addEventListener('change', function () { preview(); });
+      el('sendBtn').addEventListener('click', confirmSend);
+      this.refresh();
+    },
+    refresh: function () {
+      (window.__sendInfo ? Promise.resolve(window.__sendInfo) : refreshSendInfo())
+        .then(summary).then(loadTemplates);
+    }
+  };
+})();
+</script>

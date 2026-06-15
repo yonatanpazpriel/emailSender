@@ -1,0 +1,214 @@
+<div class="card">
+  <div class="row between" style="margin-bottom:16px">
+    <div><h2>Contacts</h2><p class="sub" style="margin:0">Manage recipients. Status is written automatically when you send.</p></div>
+    <div class="row">
+      <button class="btn secondary" id="addContactBtn">Add contact</button>
+      <button class="btn secondary" id="uploadCsvBtn">Upload CSV</button>
+      <input type="file" id="csvFile" accept=".csv" class="hidden">
+    </div>
+  </div>
+  <div class="toolbar">
+    <button class="btn ghost small" id="resetAllBtn">Reset all status</button>
+    <button class="btn ghost small" id="resetSelBtn" disabled>Reset selected</button>
+    <button class="btn ghost small" id="deleteSelBtn" disabled style="color:var(--red)">Delete selected</button>
+    <div class="spacer"></div>
+    <span class="muted" id="contactsCount"></span>
+  </div>
+  <div id="contactsTable"><div class="empty">Loading…</div></div>
+  <div class="row between" id="pager" style="margin-top:16px"></div>
+</div>
+
+<script>
+window.ContactsTab = (function () {
+  var data = { headers: [], rows: [] };
+  var selected = {}, sortCol = -1, sortDir = 1, page = 0, pageSize = 25;
+
+  function statusPill(v) {
+    var s = String(v || '').trim();
+    if (!s) return '<span class="pill grey">unsent</span>';
+    if (s.indexOf('Sent') === 0) return '<span class="pill green">' + esc(s) + '</span>';
+    if (s.indexOf('Error') === 0) return '<span class="pill red">' + esc(s) + '</span>';
+    return esc(s);
+  }
+
+  function sorted() {
+    var rows = data.rows.slice();
+    if (sortCol >= 0) rows.sort(function (a, b) {
+      var x = (a.values[sortCol] || '').toLowerCase(), y = (b.values[sortCol] || '').toLowerCase();
+      return x < y ? -sortDir : x > y ? sortDir : 0;
+    });
+    return rows;
+  }
+
+  function render() {
+    var box = document.getElementById('contactsTable');
+    if (!data.rows.length) { box.innerHTML = '<div class="empty">No contacts yet. Add one or upload a CSV.</div>'; document.getElementById('pager').innerHTML = ''; updateButtons(); return; }
+    var rows = sorted();
+    var pages = Math.ceil(rows.length / pageSize);
+    if (page >= pages) page = pages - 1;
+    var slice = rows.slice(page * pageSize, page * pageSize + pageSize);
+    var statusIdx = data.headers.indexOf('Status');
+    var html = '<table><thead><tr><th><input type="checkbox" class="checkbox" id="selAll"></th>';
+    data.headers.forEach(function (h, i) { html += '<th class="sortable" data-col="' + i + '">' + esc(h) + (sortCol === i ? (sortDir === 1 ? ' ▲' : ' ▼') : '') + '</th>'; });
+    html += '</tr></thead><tbody>';
+    slice.forEach(function (r) {
+      html += '<tr><td><input type="checkbox" class="checkbox rowChk" data-row="' + r.row + '"' + (selected[r.row] ? ' checked' : '') + '></td>';
+      data.headers.forEach(function (h, i) { html += '<td>' + (i === statusIdx ? statusPill(r.values[i]) : esc(r.values[i])) + '</td>'; });
+      html += '</tr>';
+    });
+    html += '</tbody></table>';
+    box.innerHTML = html;
+
+    box.querySelectorAll('th.sortable').forEach(function (th) {
+      th.onclick = function () { var c = +th.dataset.col; if (sortCol === c) sortDir = -sortDir; else { sortCol = c; sortDir = 1; } render(); };
+    });
+    box.querySelectorAll('.rowChk').forEach(function (c) {
+      c.onchange = function () { if (c.checked) selected[c.dataset.row] = true; else delete selected[c.dataset.row]; updateButtons(); syncSelAll(); };
+    });
+    var selAll = document.getElementById('selAll');
+    selAll.onchange = function () {
+      slice.forEach(function (r) { if (selAll.checked) selected[r.row] = true; else delete selected[r.row]; });
+      render();
+    };
+    syncSelAll();
+    renderPager(pages, rows.length);
+    updateButtons();
+  }
+
+  function syncSelAll() {
+    var checks = document.querySelectorAll('.rowChk');
+    var selAll = document.getElementById('selAll');
+    if (!selAll || !checks.length) return;
+    selAll.checked = Array.prototype.every.call(checks, function (c) { return c.checked; });
+  }
+
+  function renderPager(pages, total) {
+    var p = document.getElementById('pager');
+    if (pages <= 1) { p.innerHTML = '<span class="muted">' + total + ' contact(s)</span>'; return; }
+    p.innerHTML = '<span class="muted">' + total + ' contact(s)</span>' +
+      '<div class="row"><button class="btn secondary small" id="prevP"' + (page === 0 ? ' disabled' : '') + '>Prev</button>' +
+      '<span class="muted">Page ' + (page + 1) + ' / ' + pages + '</span>' +
+      '<button class="btn secondary small" id="nextP"' + (page >= pages - 1 ? ' disabled' : '') + '>Next</button></div>';
+    var prev = document.getElementById('prevP'), next = document.getElementById('nextP');
+    if (prev) prev.onclick = function () { page--; render(); };
+    if (next) next.onclick = function () { page++; render(); };
+  }
+
+  function updateButtons() {
+    var n = Object.keys(selected).length;
+    document.getElementById('resetSelBtn').disabled = !n;
+    document.getElementById('deleteSelBtn').disabled = !n;
+    document.getElementById('contactsCount').textContent = n ? n + ' selected' : '';
+  }
+
+  function load() {
+    return gscript('getContacts').then(function (d) {
+      data = d;
+      Object.keys(selected).forEach(function (k) { if (!d.rows.some(function (r) { return r.row == k; })) delete selected[k]; });
+      render();
+    });
+  }
+
+  function selectedRows() { return Object.keys(selected).map(Number); }
+
+  function reset(opts, msg) {
+    gscript('resetStatus', opts).then(function (d) { data = d; selected = {}; render(); toast(msg, 'success'); loaded.send = false; });
+  }
+
+  function confirmDeleteSelected() {
+    var rows = selectedRows();
+    openModal('<header>Delete contacts?</header><div class="body">Delete <b>' + rows.length + '</b> selected contact(s)?</div>' +
+      '<footer><button class="btn secondary" id="c">Cancel</button><button class="btn danger" id="d">Delete</button></footer>');
+    document.getElementById('c').onclick = closeModal;
+    document.getElementById('d').onclick = function () {
+      gscript('deleteContacts', rows).then(function (d) { data = d; selected = {}; render(); closeModal(); toast('Deleted', 'success'); loaded.send = false; });
+    };
+  }
+
+  function openAdd() {
+    var cols = data.headers.filter(function (h) { return h && h !== 'Status'; });
+    if (!cols.length) cols = ['Email', 'FirstName', 'LastName'];
+    var body = cols.map(function (h) { return '<div class="field"><label>' + esc(h) + (h === 'Email' ? ' *' : '') + '</label><input type="text" data-h="' + esc(h) + '"></div>'; }).join('');
+    openModal('<header>Add contact</header><div class="body">' + body + '</div>' +
+      '<footer><button class="btn secondary" id="c">Cancel</button><button class="btn" id="s">Add</button></footer>');
+    document.getElementById('c').onclick = closeModal;
+    document.getElementById('s').onclick = function () {
+      var obj = {};
+      modalEl.querySelectorAll('input[data-h]').forEach(function (i) { obj[i.dataset.h] = i.value; });
+      if (!obj.Email || !obj.Email.trim()) { toast('Email is required.', 'error'); return; }
+      gscript('addContact', obj).then(function (d) { data = d; render(); closeModal(); toast('Added', 'success'); loaded.send = false; })
+        .catch(function (e) { toast(e.message || 'Failed.', 'error'); });
+    };
+  }
+
+  function parseCsv(text) {
+    var rows = [], row = [], field = '', q = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (q) {
+        if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (c === '"') q = false;
+        else field += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\r') {}
+      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+      else field += c;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
+  }
+
+  function onFile(e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var table = parseCsv(reader.result);
+      e.target.value = '';
+      if (!table.length) { toast('CSV is empty.', 'error'); return; }
+      if (table[0].map(function (h) { return h.trim(); }).indexOf('Email') === -1) { toast('CSV must include an "Email" column.', 'error'); return; }
+      previewImport(table);
+    };
+    reader.readAsText(file);
+  }
+
+  function previewImport(table) {
+    var headers = table[0], body = table.slice(1, 6);
+    var html = '<table><thead><tr>' + headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    body.forEach(function (r) { html += '<tr>' + headers.map(function (_, i) { return '<td>' + esc(r[i] || '') + '</td>'; }).join('') + '</tr>'; });
+    html += '</tbody></table>';
+    openModal('<header>Import ' + (table.length - 1) + ' contact(s)</header>' +
+      '<div class="body"><p class="sub">Preview (first 5 rows):</p>' + html +
+      '<div class="field" style="margin-top:16px"><label>Import mode</label>' +
+      '<label class="row" style="font-weight:400"><input type="radio" name="mode" value="append" checked style="width:auto;margin-right:8px"> Append new rows</label>' +
+      '<label class="row" style="font-weight:400"><input type="radio" name="mode" value="replace" style="width:auto;margin-right:8px"> Replace all existing contacts</label></div></div>' +
+      '<footer><button class="btn secondary" id="c">Cancel</button><button class="btn" id="imp">Import</button></footer>');
+    document.getElementById('c').onclick = closeModal;
+    document.getElementById('imp').onclick = function () {
+      var mode = modalEl.querySelector('input[name=mode]:checked').value;
+      var btn = document.getElementById('imp'); btn.disabled = true; btn.textContent = 'Importing…';
+      gscript('importCsv', table, mode).then(function (d) { data = d; selected = {}; page = 0; render(); closeModal(); toast('Imported', 'success'); loaded.send = false; loaded.templates = false; })
+        .catch(function (e) { btn.disabled = false; btn.textContent = 'Import'; toast(e.message || 'Import failed.', 'error'); });
+    };
+  }
+
+  return {
+    init: function () {
+      document.getElementById('addContactBtn').addEventListener('click', openAdd);
+      document.getElementById('uploadCsvBtn').addEventListener('click', function () { document.getElementById('csvFile').click(); });
+      document.getElementById('csvFile').addEventListener('change', onFile);
+      document.getElementById('resetAllBtn').addEventListener('click', function () {
+        openModal('<header>Reset all status?</header><div class="body">Clear the Status column for every contact so they can be re-sent?</div>' +
+          '<footer><button class="btn secondary" id="c">Cancel</button><button class="btn" id="d">Reset all</button></footer>');
+        document.getElementById('c').onclick = closeModal;
+        document.getElementById('d').onclick = function () { closeModal(); reset({ all: true }, 'Status reset'); };
+      });
+      document.getElementById('resetSelBtn').addEventListener('click', function () { reset({ rows: selectedRows() }, 'Status reset'); });
+      document.getElementById('deleteSelBtn').addEventListener('click', confirmDeleteSelected);
+      load();
+    },
+    refresh: load
+  };
+})();
+</script>

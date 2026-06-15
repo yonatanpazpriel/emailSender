@@ -427,3 +427,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# clasp (Apps Script project link — local to each developer)
+.clasp.json

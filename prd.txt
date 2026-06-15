@@ -1,4 +1,4 @@
-# fakeYAMM — Product Requirements Document
+# emailSender — Product Requirements Document
 
 ## Overview
 
@@ -191,7 +191,7 @@ This project uses a **bound script** — created from within a specific Google S
 All files live at the root — Apps Script does not support subdirectories.
 
 ```
-fakeYamm/
+emailSender/
 ├── Code.gs            # Merge engine, Sheet read/write, server-side functions
 ├── Templates.gs       # Template CRUD helpers (read/write Templates tab)
 ├── Contacts.gs        # Contact read/write, CSV import, status reset

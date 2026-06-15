@@ -1,0 +1,108 @@
+<div class="card">
+  <div class="row between" style="margin-bottom:16px">
+    <div><h2>Templates</h2><p class="sub" style="margin:0">Reusable emails with {{merge}} tokens.</p></div>
+    <button class="btn" id="newTemplateBtn">New template</button>
+  </div>
+  <div id="templatesList"></div>
+</div>
+
+<script>
+window.TemplatesTab = (function () {
+  var fields = [];
+
+  function render(tpls) {
+    var box = document.getElementById('templatesList');
+    if (!tpls.length) { box.innerHTML = '<div class="empty">No templates yet. Click “New template” to add one.</div>'; return; }
+    var html = '<table><thead><tr><th>Name</th><th>Subject</th><th>Reply-To</th><th style="text-align:right">Actions</th></tr></thead><tbody>';
+    tpls.forEach(function (t) {
+      var subj = t.subject.length > 60 ? t.subject.slice(0, 60) + '…' : t.subject;
+      html += '<tr><td><b>' + esc(t.name) + '</b></td><td>' + esc(subj) + '</td><td class="mono">' + esc(t.replyTo) + '</td>' +
+        '<td style="text-align:right;white-space:nowrap">' +
+        '<button class="btn ghost small" data-act="edit" data-name="' + esc(t.name) + '">Edit</button>' +
+        '<button class="btn ghost small" data-act="dup" data-name="' + esc(t.name) + '">Duplicate</button>' +
+        '<button class="btn ghost small" data-act="del" data-name="' + esc(t.name) + '" style="color:var(--red)">Delete</button>' +
+        '</td></tr>';
+    });
+    html += '</tbody></table>';
+    box.innerHTML = html;
+    window.__templates = tpls;
+    box.querySelectorAll('button[data-act]').forEach(function (b) {
+      b.onclick = function () { action(b.dataset.act, b.dataset.name); };
+    });
+  }
+
+  function load() { return gscript('getTemplates').then(render); }
+
+  function action(act, name) {
+    var tpl = (window.__templates || []).filter(function (t) { return t.name === name; })[0];
+    if (act === 'edit') openEditor(tpl);
+    else if (act === 'dup') gscript('duplicateTemplate', name).then(render).then(function () { toast('Duplicated', 'success'); loaded.send = false; });
+    else if (act === 'del') confirmDelete(name);
+  }
+
+  function confirmDelete(name) {
+    openModal('<header>Delete template?</header><div class="body">Delete <b>' + esc(name) + '</b>? This cannot be undone.</div>' +
+      '<footer><button class="btn secondary" id="c">Cancel</button><button class="btn danger" id="d">Delete</button></footer>');
+    document.getElementById('c').onclick = closeModal;
+    document.getElementById('d').onclick = function () {
+      gscript('deleteTemplate', name).then(render).then(function () { closeModal(); toast('Deleted', 'success'); loaded.send = false; });
+    };
+  }
+
+  function openEditor(tpl) {
+    tpl = tpl || { name: '', subject: '', body: '', replyTo: '' };
+    var original = tpl.name;
+    openModal(
+      '<header>' + (original ? 'Edit template' : 'New template') + '</header>' +
+      '<div class="body">' +
+        '<div class="field"><label>Template name</label><input type="text" id="tName" value="' + esc(tpl.name) + '"></div>' +
+        '<div class="field"><label>Subject</label><input type="text" id="tSubject" value="' + esc(tpl.subject) + '"></div>' +
+        '<div class="field"><label>Body</label><textarea id="tBody">' + esc(tpl.body) + '</textarea></div>' +
+        '<div class="field"><label>Merge fields (click to insert)</label><div id="tChips"></div></div>' +
+        '<div class="field" style="margin-bottom:0"><label>Reply-To (optional)</label><input type="text" id="tReplyTo" value="' + esc(tpl.replyTo) + '"></div>' +
+      '</div>' +
+      '<footer><button class="btn secondary" id="tCancel">Cancel</button><button class="btn" id="tSave">Save</button></footer>'
+    );
+    var last = document.getElementById('tBody');
+    ['tSubject', 'tBody'].forEach(function (id) {
+      document.getElementById(id).addEventListener('focus', function () { last = this; });
+    });
+    var chips = document.getElementById('tChips');
+    if (!fields.length) chips.innerHTML = '<span class="muted">No contact columns found.</span>';
+    fields.forEach(function (f) {
+      var c = document.createElement('button');
+      c.className = 'chip'; c.type = 'button'; c.textContent = '{{' + f + '}}';
+      c.onclick = function () { insertAtCursor(last, '{{' + f + '}}'); };
+      chips.appendChild(c);
+    });
+    document.getElementById('tCancel').onclick = closeModal;
+    document.getElementById('tSave').onclick = function () {
+      var t = {
+        name: document.getElementById('tName').value,
+        subject: document.getElementById('tSubject').value,
+        body: document.getElementById('tBody').value,
+        replyTo: document.getElementById('tReplyTo').value
+      };
+      if (!t.name.trim()) { toast('Template name is required.', 'error'); return; }
+      gscript('saveTemplate', t, original).then(render).then(function () { closeModal(); toast('Saved', 'success'); loaded.send = false; })
+        .catch(function (e) { toast(e.message || 'Save failed.', 'error'); });
+    };
+  }
+
+  function insertAtCursor(field, text) {
+    field.focus();
+    var s = field.selectionStart, e = field.selectionEnd, v = field.value;
+    field.value = v.slice(0, s) + text + v.slice(e);
+    field.selectionStart = field.selectionEnd = s + text.length;
+  }
+
+  return {
+    init: function () {
+      document.getElementById('newTemplateBtn').addEventListener('click', function () { openEditor(); });
+      gscript('getMergeFields').then(function (f) { fields = f; });
+      load();
+    },
+    refresh: function () { gscript('getMergeFields').then(function (f) { fields = f; }); load(); }
+  };
+})();
+</script>

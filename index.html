@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --blue: #1a73e8;
+      --blue-dark: #1765cc;
+      --blue-50: #e8f0fe;
+      --grey-50: #f8f9fa;
+      --grey-100: #f1f3f4;
+      --grey-200: #e8eaed;
+      --grey-300: #dadce0;
+      --grey-600: #5f6368;
+      --grey-700: #3c4043;
+      --grey-900: #202124;
+      --green: #188038;
+      --green-bg: #e6f4ea;
+      --red: #d93025;
+      --red-bg: #fce8e6;
+      --shadow: 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { font-family: 'Roboto', Arial, sans-serif; color: var(--grey-900); background: var(--grey-50); font-size: 14px; }
+    .appbar { display: flex; align-items: center; gap: 16px; height: 64px; padding: 0 24px; background: #fff; box-shadow: var(--shadow); position: sticky; top: 0; z-index: 20; }
+    .appbar .logo { font-size: 20px; font-weight: 500; color: var(--grey-900); }
+    .appbar .logo b { color: var(--blue); }
+    .appbar .spacer { flex: 1; }
+    .appbar .meta { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; color: var(--grey-600); line-height: 1.5; }
+    .appbar .meta .quota b { color: var(--grey-900); }
+    .tabs { display: flex; gap: 4px; padding: 0 24px; background: #fff; border-bottom: 1px solid var(--grey-200); position: sticky; top: 64px; z-index: 19; }
+    .tab { padding: 14px 20px; border: none; background: none; font: inherit; font-weight: 500; color: var(--grey-600); cursor: pointer; border-bottom: 3px solid transparent; }
+    .tab:hover { color: var(--grey-900); background: var(--grey-50); }
+    .tab.active { color: var(--blue); border-bottom-color: var(--blue); }
+    .page { max-width: 1100px; margin: 0 auto; padding: 24px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card { background: #fff; border: 1px solid var(--grey-200); border-radius: 8px; padding: 20px; box-shadow: var(--shadow); }
+    .card + .card { margin-top: 16px; }
+    h2 { font-size: 18px; font-weight: 500; margin: 0 0 4px; }
+    h3 { font-size: 15px; font-weight: 500; margin: 0 0 12px; }
+    .sub { color: var(--grey-600); font-size: 13px; margin: 0 0 16px; }
+    label { display: block; font-size: 13px; font-weight: 500; color: var(--grey-700); margin: 0 0 6px; }
+    .field { margin-bottom: 16px; }
+    input[type=text], input[type=email], select, textarea {
+      width: 100%; padding: 10px 12px; font: inherit; color: var(--grey-900);
+      border: 1px solid var(--grey-300); border-radius: 4px; background: #fff;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+    textarea { resize: vertical; min-height: 160px; font-family: 'Roboto Mono', monospace; font-size: 13px; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 18px; font: inherit; font-weight: 500; border-radius: 4px; border: 1px solid transparent; cursor: pointer; background: var(--blue); color: #fff; }
+    .btn:hover { background: var(--blue-dark); }
+    .btn:disabled { background: var(--grey-200); color: var(--grey-600); cursor: not-allowed; }
+    .btn.secondary { background: #fff; color: var(--blue); border-color: var(--grey-300); }
+    .btn.secondary:hover { background: var(--blue-50); }
+    .btn.ghost { background: none; color: var(--blue); padding: 6px 10px; }
+    .btn.ghost:hover { background: var(--blue-50); }
+    .btn.danger { background: #fff; color: var(--red); border-color: var(--grey-300); }
+    .btn.danger:hover { background: var(--red-bg); }
+    .btn.small { padding: 5px 10px; font-size: 13px; }
+    .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .row.end { justify-content: flex-end; }
+    .row.between { justify-content: space-between; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--grey-200); font-size: 13px; vertical-align: top; }
+    th { color: var(--grey-600); font-weight: 500; cursor: default; white-space: nowrap; }
+    th.sortable { cursor: pointer; }
+    th.sortable:hover { color: var(--grey-900); }
+    tbody tr:hover { background: var(--grey-50); }
+    .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+    .pill.grey { background: var(--grey-100); color: var(--grey-600); }
+    .pill.green { background: var(--green-bg); color: var(--green); }
+    .pill.red { background: var(--red-bg); color: var(--red); }
+    .chip { display: inline-block; padding: 5px 12px; margin: 0 6px 6px 0; background: var(--blue-50); color: var(--blue); border-radius: 999px; font-size: 12px; font-family: 'Roboto Mono', monospace; cursor: pointer; border: none; }
+    .chip:hover { background: #d2e3fc; }
+    .muted { color: var(--grey-600); }
+    .mono { font-family: 'Roboto Mono', monospace; }
+    .empty { text-align: center; color: var(--grey-600); padding: 40px 0; }
+    .preview { border: 1px solid var(--grey-200); border-radius: 6px; background: var(--grey-50); padding: 16px; }
+    .preview .pv-subject { font-weight: 500; margin-bottom: 10px; }
+    .preview .pv-body { white-space: pre-wrap; font-size: 13px; color: var(--grey-700); }
+    .overlay { display: none; position: fixed; inset: 0; background: rgba(32,33,36,.5); z-index: 50; align-items: flex-start; justify-content: center; padding: 60px 16px; overflow: auto; }
+    .overlay.open { display: flex; }
+    .modal { background: #fff; border-radius: 8px; width: 100%; max-width: 640px; box-shadow: var(--shadow); }
+    .modal header { padding: 20px 24px; border-bottom: 1px solid var(--grey-200); font-size: 18px; font-weight: 500; }
+    .modal .body { padding: 24px; }
+    .modal footer { padding: 16px 24px; border-top: 1px solid var(--grey-200); display: flex; justify-content: flex-end; gap: 12px; }
+    .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px); background: var(--grey-900); color: #fff; padding: 12px 20px; border-radius: 6px; font-size: 13px; opacity: 0; transition: all .25s; z-index: 100; max-width: 80%; }
+    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .toast.error { background: var(--red); }
+    .toast.success { background: var(--green); }
+    .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+    .spinner.dark { border-color: var(--grey-300); border-top-color: var(--blue); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .bar { height: 6px; background: var(--grey-200); border-radius: 999px; overflow: hidden; }
+    .bar > div { height: 100%; width: 0; background: var(--blue); transition: width .2s; }
+    .checkbox { width: 16px; height: 16px; accent-color: var(--blue); }
+    .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .toolbar .spacer { flex: 1; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="appbar">
+    <div class="logo">fake<b>YAMM</b></div>
+    <div class="spacer"></div>
+    <div class="meta">
+      <div id="sender">…</div>
+      <div class="quota">Quota remaining: <b id="quota">…</b></div>
+    </div>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="send">Send</button>
+    <button class="tab" data-tab="templates">Templates</button>
+    <button class="tab" data-tab="contacts">Contacts</button>
+  </div>
+  <div class="page">
+    <div class="panel active" id="panel-send"><?!= include('send'); ?></div>
+    <div class="panel" id="panel-templates"><?!= include('templates'); ?></div>
+    <div class="panel" id="panel-contacts"><?!= include('contacts'); ?></div>
+  </div>
+
+  <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    function gscript(fn) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      return new Promise(function (resolve, reject) {
+        google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(function (e) { reject(e); })
+          [fn].apply(google.script.run, args);
+      });
+    }
+    var toastTimer;
+    function toast(msg, type) {
+      var t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast show' + (type ? ' ' + type : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { t.className = 'toast'; }, 3500);
+    }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    var modalEl = document.getElementById('modal'), overlayEl = document.getElementById('overlay');
+    function openModal(html) { modalEl.innerHTML = html; overlayEl.classList.add('open'); }
+    function closeModal() { overlayEl.classList.remove('open'); modalEl.innerHTML = ''; }
+    overlayEl.addEventListener('click', function (e) { if (e.target === overlayEl) closeModal(); });
+
+    var loaded = { send: false, templates: false, contacts: false };
+    function showTab(name) {
+      document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.dataset.tab === name); });
+      document.querySelectorAll('.panel').forEach(function (p) { p.classList.toggle('active', p.id === 'panel-' + name); });
+      var api = window[name.charAt(0).toUpperCase() + name.slice(1) + 'Tab'];
+      if (api && !loaded[name]) { loaded[name] = true; api.init(); }
+      else if (api && api.refresh) { api.refresh(); }
+    }
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.addEventListener('click', function () { showTab(t.dataset.tab); });
+    });
+
+    function refreshSendInfo() {
+      return gscript('getSendInfo').then(function (info) {
+        document.getElementById('sender').textContent = 'Sending as ' + info.email;
+        document.getElementById('quota').textContent = info.quota < 0 ? 'n/a' : info.quota;
+        window.__sendInfo = info;
+        return info;
+      });
+    }
+
+    refreshSendInfo();
+    showTab('send');
+  </script>
+</body>
+</html>
