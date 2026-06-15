@@ -1,0 +1,295 @@
+# fakeYAMM — Product Requirements Document
+
+## Overview
+
+A free Google Apps Script mail merge tool with a full web app UI. Built to replace YAMM for recurring volunteer-recruiting campaigns (e.g., mock trial judge recruitment), with no external hosting, no paywall, and no tracking infrastructure.
+
+---
+
+## Problem
+
+YAMM's free tier caps at 50 recipients/day and paywalls basic features. For recurring volunteer recruitment across hundreds of contacts, this is a blocker. Since the underlying sending capability (Google Workspace) already supports ~1,500 emails/day, the goal is a thin script layer that unlocks it — with a clean UI for managing contacts and templates.
+
+---
+
+## Goals
+
+- Send personalized bulk emails from a Google Sheet with zero external dependencies
+- Full web app UI for managing templates and contacts (users shouldn't need to touch the Sheet directly)
+- Support reusable, named templates with merge tokens
+- Merge at minimum: `{{FirstName}}`, `{{LastName}}`, and any arbitrary column header
+- Track send status per row so re-runs don't double-send
+- Work entirely within Google Apps Script + Google Sheets (no hosting, no backend)
+
+## Non-Goals
+
+- Open/click tracking
+- Unsubscribe management / CAN-SPAM compliance tooling
+- Scheduling / drip sequences
+- Attachments (v1)
+- Publishing to the Workspace Marketplace
+- Hyperlink rewriting (plain-text links/URLs are fine)
+
+---
+
+## Tech Stack
+
+| Layer | Choice | Reason |
+|---|---|---|
+| Runtime | Google Apps Script | Free, native Gmail + Sheets access |
+| UI | Apps Script Web App (`doGet()`) | Full viewport, no hosting, same Google auth |
+| Client-side | Vanilla HTML/CSS/JS | No build step; loads fast |
+| Data | Google Sheets (two tabs) | Familiar, shareable, easy to inspect/backup |
+| Server calls | `google.script.run` | Bridges UI → Apps Script functions |
+
+**Why Web App over Sidebar:** A sidebar is 300px wide — too narrow for a contact table editor or template editor. A deployed web app gives a full browser window while staying 100% within the Apps Script/Sheets ecosystem.
+
+**Deployment:** Apps Script web app, "Execute as: Me", "Who has access: Only myself" (or anyone with the link for a small team). Users open the URL; no install required.
+
+---
+
+## Sheet Structure (data store — users rarely touch this directly)
+
+### Tab: `Contacts`
+
+| Column | Description |
+|---|---|
+| `Email` | Recipient address (required) |
+| `FirstName` | Merge field |
+| `LastName` | Merge field |
+| `[any other columns]` | Available as `{{ColumnHeader}}` merge tokens |
+| `Status` | Written by script: blank = unsent, `Sent ✓ [timestamp]`, or `Error: [reason]` |
+
+### Tab: `Templates`
+
+| Column | Description |
+|---|---|
+| `TemplateName` | Human-readable name shown in UI |
+| `Subject` | Email subject (supports merge tokens) |
+| `Body` | Plain-text body (supports merge tokens and plain URLs) |
+| `ReplyTo` | Optional reply-to address override |
+
+---
+
+## UI — Web App
+
+Single-page app with three tabs: **Send**, **Templates**, **Contacts**.
+
+---
+
+### Tab: Send
+
+The primary workflow tab.
+
+**Elements:**
+- Template picker (dropdown populated from `Templates` tab)
+- Preview pane: renders subject + body with first unsent row's values substituted
+- Recipient summary: "X recipients queued (Y already sent)"
+- Daily quota display: `MailApp.getRemainingDailyQuota()` shown before send
+- **Send button** → confirmation dialog → triggers merge
+- Progress indicator during send (rows completed / total)
+- Post-send summary: "X sent, Y errors" with error details
+
+---
+
+### Tab: Templates
+
+Full CRUD for email templates.
+
+**List view:**
+- Table of all templates: Name, Subject (truncated), ReplyTo
+- Per-row actions: Edit, Duplicate, Delete (with confirmation)
+- "New Template" button
+
+**Edit / New form (inline or modal):**
+- Template Name (text input)
+- Subject (text input, supports `{{tokens}}`)
+- Body (textarea, plain text, supports `{{tokens}}` and plain URLs)
+- Reply-To (text input, optional)
+- Token helper: chips showing available merge fields pulled from the `Contacts` tab headers — click to insert at cursor
+- Save / Cancel buttons
+
+---
+
+### Tab: Contacts
+
+Contact list management without touching the Sheet.
+
+**Table view:**
+- Paginated table of all contacts with all columns visible
+- Status column color-coded: blank (grey), Sent (green), Error (red)
+- Sortable by any column
+
+**Actions:**
+- **Upload CSV**: file picker → parse client-side → preview → confirm import
+  - Import modes: "Replace all" or "Append new rows"
+  - CSV must have an `Email` column; all other columns become merge fields automatically
+- **Reset Status**: 
+  - "Reset All" button clears Status for every row
+  - Checkbox selection → "Reset Selected" clears only checked rows
+- **Add row**: inline form to add a single contact
+- **Delete row(s)**: checkbox selection → delete with confirmation
+
+---
+
+## Merge Engine (server-side)
+
+- Reads all `Contacts` rows where `Status` is blank
+- For each row: replaces every `{{ColumnName}}` token in subject + body with corresponding cell value (case-sensitive match to column header)
+- Unknown tokens left as-is (no silent failure, logged to console)
+- Sends via `GmailApp.sendEmail(email, subject, body, { replyTo, name: senderDisplayName })`
+- Writes `Sent ✓ [ISO timestamp]` or `Error: [message]` to `Status` column
+- `Utilities.sleep(200)` between sends
+- If 6-min execution limit is hit mid-run, already-sent rows have `Sent ✓` so re-running is safe
+
+---
+
+## Merge Token Spec
+
+Format: `{{ColumnHeader}}` — double curly braces, exact match to column header in row 1 of `Contacts` (case-sensitive).
+
+Example template body:
+```
+Hi {{FirstName}},
+
+We'd love to have you judge at our upcoming mock trial tournament. Please register here:
+
+https://forms.example.com/judge-signup
+
+Let us know if you have any questions.
+
+Thanks,
+The Mock Trial Team
+```
+
+---
+
+## Sending Limits
+
+| Account type | Daily limit (Apps Script) |
+|---|---|
+| Google Workspace | ~1,500 |
+| Personal Gmail | ~100 |
+
+Remaining quota shown in the Send tab before the user sends.
+
+---
+
+## Script Architecture: Bound vs. Standalone
+
+This project uses a **bound script** — created from within a specific Google Sheet via Extensions → Apps Script. This means:
+- The script is permanently linked to one Sheet
+- `SpreadsheetApp.getActiveSpreadsheet()` returns that Sheet automatically (no Sheet ID needed in code)
+- The web app URL is tied to that Sheet's script
+
+**Implication for setup:** The Google Sheet must be created first, then the script is initialized from within it. clasp then clones the script into the local repo.
+
+---
+
+## Repo Structure
+
+All files live at the root — Apps Script does not support subdirectories.
+
+```
+fakeYamm/
+├── Code.gs            # Merge engine, Sheet read/write, server-side functions
+├── Templates.gs       # Template CRUD helpers (read/write Templates tab)
+├── Contacts.gs        # Contact read/write, CSV import, status reset
+├── WebApp.gs          # doGet() — serves the web app HTML
+├── index.html         # Main HTML shell + tab routing + shared CSS/JS
+├── send.html          # Send tab (included via HtmlService template)
+├── templates.html     # Templates tab
+├── contacts.html      # Contacts tab
+├── appsscript.json    # Manifest: scopes, timezone, webapp config
+├── .clasp.json        # clasp config: scriptId (gitignored)
+├── .gitignore
+└── PRD.md
+```
+
+---
+
+## `appsscript.json`
+
+```json
+{
+  "timeZone": "America/New_York",
+  "dependencies": {},
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+  "webapp": {
+    "executeAs": "USER_DEPLOYING",
+    "access": "MYSELF"
+  },
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.send",
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/script.external_request",
+    "https://www.googleapis.com/auth/userinfo.email"
+  ]
+}
+```
+
+**Scope notes:**
+- `gmail.send` — sending emails
+- `gmail.readonly` — reading remaining quota via `MailApp`
+- `spreadsheets` — reading/writing Contacts and Templates tabs
+- `userinfo.email` — displaying the sending account in the UI so the user knows which Gmail is sending
+
+---
+
+## `.gitignore`
+
+```
+.clasp.json
+```
+
+`.clasp.json` contains the Apps Script project ID. Not a secret, but no reason to commit it — each developer clones the script into their own project.
+
+---
+
+## Developer Setup
+
+### First time (creating the project)
+
+1. Create a new Google Sheet in the Workspace account you'll send from
+2. In the Sheet: Extensions → Apps Script — this creates the bound script
+3. Copy the script ID from the URL: `script.google.com/home/projects/<SCRIPT_ID>/edit`
+4. Locally:
+   ```bash
+   npm install -g @google/clasp
+   clasp login
+   # in the repo root:
+   clasp clone <SCRIPT_ID>
+   ```
+5. clasp will create `.clasp.json` — add it to `.gitignore`
+6. Push local files to Apps Script:
+   ```bash
+   clasp push
+   ```
+
+### Deploying the web app
+
+1. In Apps Script editor: Deploy → New deployment → Web app
+2. Execute as: **Me**, Who has access: **Only myself** (or "Anyone with the link" for a team)
+3. Copy the `/exec` URL — this is the app URL
+4. For subsequent code changes: `clasp push` → Deploy → Manage deployments → update the existing deployment
+
+### Day-to-day workflow
+
+```bash
+clasp push   # local → Apps Script (deploy to test)
+clasp pull   # Apps Script → local (if you edited in the browser editor)
+```
+
+---
+
+## Open Questions (resolved)
+
+| Question | Decision |
+|---|---|
+| Templates in same Sheet or separate? | Same Sheet (`Templates` tab) |
+| HTML or plain text body? | Plain text (URLs as plain text are fine) |
+| Reset Status: all or selective? | Both — "Reset All" + checkbox-based "Reset Selected" |
+| Hyperlink rewriting? | Not needed |
+| Bound vs. standalone script? | Bound to the Sheet |
