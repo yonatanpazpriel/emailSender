@@ -69,6 +69,18 @@ function getSendInfo() {
   };
 }
 
+function bootstrap() {
+  ensureSheets_();
+  const info = getSendInfo();
+  const templates = getTemplates();
+  const mergeFields = getMergeFields();
+  let preview = null;
+  if (templates.length) {
+    try { preview = previewMerge(templates[0].name); } catch (e) {}
+  }
+  return { info: info, templates: templates, mergeFields: mergeFields, preview: preview };
+}
+
 function previewMerge(templateName) {
   ensureSheets_();
   const tpl = getTemplate_(templateName);

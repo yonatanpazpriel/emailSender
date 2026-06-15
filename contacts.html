@@ -112,8 +112,11 @@ window.ContactsTab = (function () {
   function selectedRows() { return Object.keys(selected).map(Number); }
 
   function reset(opts, msg) {
-    gscript('resetStatus', opts).then(function (d) { data = d; selected = {}; render(); toast(msg, 'success'); loaded.send = false; });
+    gscript('resetStatus', opts).then(function (d) { data = d; selected = {}; render(); toast(msg, 'success'); invalidateSendInfo(); });
   }
+
+  function invalidateSendInfo() { if (window.Cache) window.Cache.info = null; loaded.send = false; }
+  function invalidateContactsMeta() { if (window.Cache) { window.Cache.info = null; window.Cache.mergeFields = null; } loaded.send = false; loaded.templates = false; }
 
   function confirmDeleteSelected() {
     var rows = selectedRows();
@@ -121,7 +124,7 @@ window.ContactsTab = (function () {
       '<footer><button class="btn secondary" id="c">Cancel</button><button class="btn danger" id="d">Delete</button></footer>');
     document.getElementById('c').onclick = closeModal;
     document.getElementById('d').onclick = function () {
-      gscript('deleteContacts', rows).then(function (d) { data = d; selected = {}; render(); closeModal(); toast('Deleted', 'success'); loaded.send = false; });
+      gscript('deleteContacts', rows).then(function (d) { data = d; selected = {}; render(); closeModal(); toast('Deleted', 'success'); invalidateSendInfo(); });
     };
   }
 
@@ -136,7 +139,7 @@ window.ContactsTab = (function () {
       var obj = {};
       modalEl.querySelectorAll('input[data-h]').forEach(function (i) { obj[i.dataset.h] = i.value; });
       if (!obj.Email || !obj.Email.trim()) { toast('Email is required.', 'error'); return; }
-      gscript('addContact', obj).then(function (d) { data = d; render(); closeModal(); toast('Added', 'success'); loaded.send = false; })
+      gscript('addContact', obj).then(function (d) { data = d; render(); closeModal(); toast('Added', 'success'); invalidateContactsMeta(); })
         .catch(function (e) { toast(e.message || 'Failed.', 'error'); });
     };
   }
@@ -188,7 +191,7 @@ window.ContactsTab = (function () {
     document.getElementById('imp').onclick = function () {
       var mode = modalEl.querySelector('input[name=mode]:checked').value;
       var btn = document.getElementById('imp'); btn.disabled = true; btn.textContent = 'Importing…';
-      gscript('importCsv', table, mode).then(function (d) { data = d; selected = {}; page = 0; render(); closeModal(); toast('Imported', 'success'); loaded.send = false; loaded.templates = false; })
+      gscript('importCsv', table, mode).then(function (d) { data = d; selected = {}; page = 0; render(); closeModal(); toast('Imported', 'success'); invalidateContactsMeta(); })
         .catch(function (e) { btn.disabled = false; btn.textContent = 'Import'; toast(e.message || 'Import failed.', 'error'); });
     };
   }

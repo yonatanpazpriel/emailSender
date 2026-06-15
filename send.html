@@ -30,7 +30,7 @@ window.SendTab = (function () {
   function el(id) { return document.getElementById(id); }
 
   function loadTemplates() {
-    return gscript('getTemplates').then(function (tpls) {
+    return fetchTemplates().then(function (tpls) {
       var sel = el('sendTemplate');
       sel.innerHTML = '';
       if (!tpls.length) {
@@ -55,22 +55,29 @@ window.SendTab = (function () {
     el('sendBtn').disabled = !el('sendTemplate').value || !(i.queued > 0);
   }
 
+  function renderPreview(p) {
+    var pv = el('sendPreview');
+    pv.className = 'preview';
+    var head = p.empty
+      ? '<div class="muted" style="margin-bottom:10px">No unsent contacts — showing raw template.</div>'
+      : '<div class="muted" style="margin-bottom:10px">To: <b>' + esc(p.email) + '</b></div>';
+    pv.innerHTML = head + '<div class="pv-subject">' + esc(p.subject) + '</div><div class="pv-body">' + esc(p.body) + '</div>';
+  }
+
   function preview() {
     var name = el('sendTemplate').value;
     if (!name) return;
+    // Reuse the preview that came with bootstrap for the first template (no round trip).
+    var tpls = window.Cache && window.Cache.templates;
+    if (window.__bootPreview && tpls && tpls.length && name === tpls[0].name) {
+      renderPreview(window.__bootPreview);
+      window.__bootPreview = null;
+      return;
+    }
     var pv = el('sendPreview');
     pv.className = 'empty'; pv.textContent = 'Loading preview…';
-    gscript('previewMerge', name).then(function (p) {
-      if (p.empty) {
-        pv.className = 'preview';
-        pv.innerHTML = '<div class="muted" style="margin-bottom:10px">No unsent contacts — showing raw template.</div>' +
-          '<div class="pv-subject">' + esc(p.subject) + '</div><div class="pv-body">' + esc(p.body) + '</div>';
-        return;
-      }
-      pv.className = 'preview';
-      pv.innerHTML = '<div class="muted" style="margin-bottom:10px">To: <b>' + esc(p.email) + '</b></div>' +
-        '<div class="pv-subject">' + esc(p.subject) + '</div><div class="pv-body">' + esc(p.body) + '</div>';
-    }).catch(function (e) { pv.className = 'empty'; pv.textContent = e.message || 'Preview failed.'; });
+    gscript('previewMerge', name).then(renderPreview)
+      .catch(function (e) { pv.className = 'empty'; pv.textContent = e.message || 'Preview failed.'; });
   }
 
   function confirmSend() {
@@ -97,7 +104,7 @@ window.SendTab = (function () {
       setTimeout(function () { el('sendProgress').classList.add('hidden'); el('sendBar').style.width = '0'; }, 600);
       showResult(res);
       toast(res.sent + ' sent, ' + res.errors + ' error(s)', res.errors ? 'error' : 'success');
-      refreshSendInfo().then(summary);
+      refreshSendInfo(true).then(summary);
       loaded.contacts = false;
     }).catch(function (e) {
       el('sendProgress').classList.add('hidden'); el('sendBar').style.width = '0';
@@ -119,13 +126,12 @@ window.SendTab = (function () {
 
   return {
     init: function () {
-      el('sendTemplate').addEventListener('change', function () { preview(); });
+      el('sendTemplate').addEventListener('change', function () { preview(); summary(); });
       el('sendBtn').addEventListener('click', confirmSend);
       this.refresh();
     },
     refresh: function () {
-      (window.__sendInfo ? Promise.resolve(window.__sendInfo) : refreshSendInfo())
-        .then(summary).then(loadTemplates);
+      refreshSendInfo().then(loadTemplates).then(summary);
     }
   };
 })();

@@ -11,6 +11,8 @@ window.TemplatesTab = (function () {
   var fields = [];
 
   function render(tpls) {
+    window.__templates = tpls;
+    if (window.Cache) window.Cache.templates = tpls;
     var box = document.getElementById('templatesList');
     if (!tpls.length) { box.innerHTML = '<div class="empty">No templates yet. Click “New template” to add one.</div>'; return; }
     var html = '<table><thead><tr><th>Name</th><th>Subject</th><th>Reply-To</th><th style="text-align:right">Actions</th></tr></thead><tbody>';
@@ -25,13 +27,12 @@ window.TemplatesTab = (function () {
     });
     html += '</tbody></table>';
     box.innerHTML = html;
-    window.__templates = tpls;
     box.querySelectorAll('button[data-act]').forEach(function (b) {
       b.onclick = function () { action(b.dataset.act, b.dataset.name); };
     });
   }
 
-  function load() { return gscript('getTemplates').then(render); }
+  function load() { return fetchTemplates().then(render); }
 
   function action(act, name) {
     var tpl = (window.__templates || []).filter(function (t) { return t.name === name; })[0];
@@ -99,10 +100,10 @@ window.TemplatesTab = (function () {
   return {
     init: function () {
       document.getElementById('newTemplateBtn').addEventListener('click', function () { openEditor(); });
-      gscript('getMergeFields').then(function (f) { fields = f; });
+      fetchMergeFields().then(function (f) { fields = f; });
       load();
     },
-    refresh: function () { gscript('getMergeFields').then(function (f) { fields = f; }); load(); }
+    refresh: function () { fetchMergeFields().then(function (f) { fields = f; }); load(); }
   };
 })();
 </script>
